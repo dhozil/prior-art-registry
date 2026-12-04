@@ -1,0 +1,80 @@
+Using contract 0x30250b2d1E71177613b003BcC3DB268C21E498Bb
+
+[1] registry economics
+    tx: 0x2d1bc151148811cc9d34df348fd258ca30893b1e7b5e45c0c1226c4aabba2116
+  PASS  cap below the minimum is rejected
+    tx: 0x9b1c6f91c405735bbb8f6d0e79ab33622cce1077b332101e84ee4461cd44f832
+  PASS  bond below the stake is rejected
+    tx: 0xe22b7c23d35a009b6b756c0d31263a0051bbfd1c3b10ce14a06575a717b91180
+  PASS  window above 30 days is rejected
+    tx: 0x935eb75a9fb9aa7d36de4baab104fa83febf07f477182fc5d3fe0d111450b7c8
+  PASS  short scope is rejected
+    tx: 0xd5cb218194c804a012fcfdb2cd1406eecf7f2a43dfbd38a449e3819786379878
+  PASS  registry opens with a scope and bindings
+    tx: 0xb67d336e7ec15d7a36254f20c9de6cb3e0b7f51e1b8ebfb094dfb1ac27df73ef
+  PASS  duplicate registry id is rejected
+
+[2] staked registration
+    tx: 0x8dd15cfaa09fc72013a5473bc71877617841e7393019070a865c417bb8058a52
+  PASS  wrong stake is rejected
+    tx: 0x929a054717dd03aa172b80306f3c29c153d43df9474f1a02468b6a947c979b9f
+  PASS  duplicate entry id is rejected
+    tx: 0xca927f428a0c1223a7e385a55cac04c36cbcae2c032623b6c6c7a46061fd0c25
+  PASS  entry registers as provisional with the stake recorded
+  PASS  registry index reflects the entry
+
+[3] challenge authorization and commitments
+  prior art sha edb25df315a7f4ea�
+    tx: 0x145eaab89e7b7d9d2995290e87a033182dc7ccfa4648e5ff793a36f79ccbc509
+  PASS  the entrant cannot challenge its own entry
+    tx: 0x49dcc3640420970814be35adf4cd51ce7ff53de49524f6eb3ee75eb0accf36ca
+  PASS  wrong bond is rejected
+    tx: 0x9c79106d86a777e127f759fd5ceaf04a1f6a0151664ae220ca820cc5b1746c5a
+  PASS  private host prior art is refused
+    tx: 0xc8d4a8f59e4ce799d2e625a0afc0968d162b1c06914786a8adf5164773e53e45
+  PASS  malformed prior art hash is refused
+    tx: 0xa7d077caba78c8b9d2e6f272ceb42107b2db9b8dae86e61bdd9bbbc19eaa4f8f
+  PASS  unknown entry cannot be challenged
+    tx: 0x1e3d3be6ba3e94b9b200b9e06fe5d17bd7c79189cea6530b25698363cf490291
+  PASS  challenge freezes the entry with the bond recorded
+    tx: 0xf41c4a8b337196829dc316aa9f0e496af28ac6b3b7e533e812db15e920655725
+  PASS  a challenged entry cannot be challenged again
+
+[4] duplicate adjudication
+    tx: 0xd419d064e0a9374268a7cd17dfecf899467e428078c77bf390a2eddaf4e03023
+  PASS  duplicate prior art revokes the entry and slashes the stake
+  reasoning: The prior-art document's Component 2 discloses shared 40 kW photovoltaic micro-grids with battery storage installed on alpine farm cooperatives so members stop 
+    tx: 0xe4de28e03a7e48632554b0a60f3aad1c150221f03c1152fa3a0ea010a9f58a51
+  PASS  a resolved entry cannot be resolved again
+
+[5] not_duplicate adjudication
+    tx: 0x417ae88e6a969d72f254edf79571a49b077b959bac441573fbf6523f98ef550a
+    tx: 0xee1ee018a56f9ad05dc906e245f71db40c50f68c3c5e47643360fe3c888595dc
+    tx: 0xdc6d034f2d13c2a2184d6afab095614a49e80a1526cf564355fcf1b5d5cb496f
+  PASS  unrelated prior art confirms the entry and pays the entrant
+  reasoning: There are no earlier entries in the registry, and the provided prior art document describes a fibre optic network project, which is materially different from th
+
+[6] unverifiable prior art cannot win a challenge
+    tx: 0x4daa91c4d70a200d74cb1341de84e7f639af4b2341668ad244f847359c24f024
+    tx: 0x1a5245dd3066f884aae993d9ab8901349ea9093388453adb8739742cd88274bf
+    tx: 0x8a1062fe88caaa04e52b1a4be08fc6c263269b21f188c55c0a3c8f575d90d9df
+  PASS  unfetchable prior art fails the challenge
+
+[7] later copies are never prior art
+    tx: 0x119987de9132bab5539f745d7840d48681d3e24a62e3089d385619de03d4620b
+    tx: 0x40a961f687db08687f076e7d4277977f204590ed7c8e825ea921e2290948bc9b
+    tx: 0xb81aaeaba941e77fdffcb8bff81ff4df2a6701072d27ba14da51b125f4c8a76b
+    tx: 0x60da4d8053eaadc08dd7d6e0182a4d11c25555711f041c945f1185f644ca7d13
+    tx: 0x561eecb8643071f995fd1b367d752fa8afe55a99b88953fae03a4877de579ff5
+  PASS  a copy registered later cannot revoke the earlier original
+  PASS  the later copy is untouched while the original stands
+    tx: 0xfd1c5851ed13f695df2bfa58baf492b541f60713ee050262addca5e85126b91d
+    tx: 0x341f8f8b7de58b4b3daa5faa63aa86e906220fd2012631a4b1233d3267189af2
+  PASS  the earlier record still counts when a later entry is challenged
+
+[8] views and membership
+    tx: 0x53fa325889be671beda5611fd4d687e342898b006cb0e06badef4edbb665021f
+  PASS  unknown registry is not readable
+  PASS  entry index reports every entry and its final status
+
+26 passed, 0 failed

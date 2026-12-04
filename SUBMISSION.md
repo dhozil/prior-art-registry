@@ -75,18 +75,21 @@ Full report: `AUDIT.md`.
 | M-5 | Medium | Unpayable bond parameters | `stake <= bond <= 10 × stake` enforced at creation |
 
 ## Verification
-- 12/12 direct-mode tests (`gltest tests/ -q`)
-- Deterministic on-chain verification on studionet (`scripts/verify_onchain.py`): **23/23 PASS**
-- Full AI consensus on studionet:
-  - `duplicate` (solar micro-grid entry vs the 2019 energy report): 3/3 `agree`, empty `stderr`,
-    entry `revoked`, tx `0x22ee2e3e8d803b4db9df54df67bd96c4bfb69b3e28b672e4a44a47c612cf6df5`
-  - `not_duplicate` (veterinary-route entry vs the 2019 fibre report): 3/3 `agree`, empty
-    `stderr`, entry `confirmed`, tx `0xf7c6ec2d3c2b2981bd9068ff28da17311da924715eec19c5fc6b7c7eeecdc880`
-- On-chain code byte-identical to `contracts/prior_art_registry.py`
-
+- 14/14 direct-mode tests (`python -m pytest tests/ -q`)
+- Deterministic on-chain verification on studionet (`scripts/verify_onchain.py`): **26/26 PASS**, 32 transactions
+- Full AI consensus on studionet, on the deployed contract:
+  - `duplicate` (solar micro-grid entry vs the 2019 energy report): entry `revoked`,
+    tx `0xd419d064e0a9374268a7cd17dfecf899467e428078c77bf390a2eddaf4e03023`,
+    binding `97fdcd36d0be6994a18639a6748c21943fa439490afa2c18f83de11c1064315b`
+  - `not_duplicate` (veterinary-route entry vs the 2019 fibre report): entry `confirmed`,
+    tx `0xdc6d034f2d13c2a2184d6afab095614a49e80a1526cf564355fcf1b5d5cb496f`,
+    binding `8e9f5cd9cb699839f068747a077e655778d49842bac69d76cb41abeafb341539`
+  - later-copy regression: original `confirmed` tx `0x561eecb8643071f995fd1b367d752fa8afe55a99b88953fae03a4877de579ff5`,
+    later copy `revoked` tx `0x341f8f8b7de58b4b3daa5faa63aa86e906220fd2012631a4b1233d3267189af2`
+- On-chain code byte-identical to `contracts/prior_art_registry.py` (sha256 `1ccf1b547e755557e2fb1eff21baa6081914e5c325e4353aa7fdf67997810d5b`)
 ## Live Deployment
 Deployed on GenLayer studionet (chain `61999`):
-[`0xBaf1f3C9efC1aDd1C145788aE7529aC5dd8728CB`](https://explorer-studio.genlayer.com/address/0xBaf1f3C9efC1aDd1C145788aE7529aC5dd8728CB)
+[`0x30250b2d1E71177613b003BcC3DB268C21E498Bb`](https://explorer-studio.genlayer.com/address/0x30250b2d1E71177613b003BcC3DB268C21E498Bb)
 
 ## Source Code
 See `contracts/prior_art_registry.py`

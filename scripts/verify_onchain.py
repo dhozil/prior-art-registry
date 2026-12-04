@@ -29,7 +29,12 @@ from pathlib import Path
 
 import genlayer_py as g
 from genlayer_py import accounts
-from genlayer_py.types.transactions import TransactionStatus
+try:
+    from genlayer_py.types.transactions import TransactionStatus
+except ImportError:  # genlayer-py 0.19 renamed the protocol status enum
+    from genlayer_py.types.transactions import (
+        ProtocolTransactionStatus as TransactionStatus,
+    )
 
 ROOT = Path(__file__).resolve().parents[1]
 NETWORK = "studionet"
@@ -45,6 +50,11 @@ CAP = 6
 STAKE = 100
 BOND = 250
 WINDOW = 3600
+LATE_REG_ID = "grants-late"
+ORIGINAL_ENTRY = "entry-original"
+LATER_COPY = "entry-later-copy"
+TITLE = "Shared solar micro-grid"
+SUMMARY = "Install shared photovoltaic micro-grids on alpine cooperatives."
 
 
 def _load_private_key() -> str:
@@ -81,6 +91,7 @@ class Harness:
         self.address = ""
         self.passed = 0
         self.failed = 0
+        self.fees = self.client.estimate_transaction_fees()
 
     # -- plumbing -------------------------------------------------------------
 
@@ -94,14 +105,17 @@ class Harness:
         last = None
         for attempt in range(6):
             try:
-                return self.client.write_contract(
+                tx = self.client.write_contract(
                     address=self.address,
                     function_name=fn,
                     account=account or self.client_acct,
                     value=value,
                     leader_only=leader_only,
                     args=args,
+            fees=self.fees,
                 )
+                print(f"    tx: {tx}", flush=True)
+                return tx
             except Exception as exc:
                 last = exc
                 time.sleep(3 * (attempt + 1))
@@ -112,7 +126,7 @@ class Harness:
         for attempt in range(4):
             try:
                 return self.client.wait_for_transaction_receipt(
-                    tx, status=TransactionStatus.ACCEPTED, interval=5000, retries=120
+                    tx, wait_until="decided", interval=5000, retries=180
                 )
             except Exception as exc:
                 last = exc
@@ -409,7 +423,70 @@ class Harness:
             json.dumps(entry)[:300],
         )
 
-        print("\n[7] views and membership")
+        print("\n[7] later copies are never prior art")
+        tx = self.write(
+            "create_registry", registry_id=LATE_REG_ID, scope=SCOPE, entry_cap=CAP,
+            registration_stake=STAKE, challenge_bond=BOND,
+            challenge_window_seconds=WINDOW,
+        )
+        self.wait(tx)
+        tx = self.write(
+            "register_entry", account=self.entrant, value=STAKE,
+            registry_id=LATE_REG_ID, entry_id=ORIGINAL_ENTRY,
+            title=TITLE, summary=SUMMARY,
+        )
+        self.wait(tx)
+        tx = self.write(
+            "register_entry", account=self.client_acct, value=STAKE,
+            registry_id=LATE_REG_ID, entry_id=LATER_COPY,
+            title=TITLE, summary=SUMMARY,
+        )
+        self.wait(tx)
+
+        # The challenger attacks the ORIGINAL with unrelated art, so the only way a
+        # validator could call it a duplicate is by reading the LATER copy as prior art.
+        tx = self.write(
+            "challenge_entry", account=self.challenger, value=BOND,
+            registry_id=LATE_REG_ID, entry_id=ORIGINAL_ENTRY,
+            prior_art_url=unrelated_url, prior_art_sha256=unrelated_sha,
+        )
+        self.wait(tx)
+        tx = self.write("resolve_challenge", registry_id=LATE_REG_ID, entry_id=ORIGINAL_ENTRY)
+        rc = self.wait(tx)
+        entry = self.read("get_entry", registry_id=LATE_REG_ID, entry_id=ORIGINAL_ENTRY)
+        self.check(
+            "a copy registered later cannot revoke the earlier original",
+            self.exec_result(rc) == "SUCCESS"
+            and entry["status"] == "confirmed"
+            and entry["verdict"] == "not_duplicate",
+            json.dumps(entry)[:300],
+        )
+        copy = self.read("get_entry", registry_id=LATE_REG_ID, entry_id=LATER_COPY)
+        self.check(
+            "the later copy is untouched while the original stands",
+            copy["status"] == "provisional",
+            json.dumps(copy)[:200],
+        )
+
+        # The same corpus rule still finds the earlier original when the copy is judged.
+        tx = self.write(
+            "challenge_entry", account=self.challenger, value=BOND,
+            registry_id=LATE_REG_ID, entry_id=LATER_COPY,
+            prior_art_url=prior_url, prior_art_sha256=prior_sha,
+        )
+        self.wait(tx)
+        tx = self.write("resolve_challenge", registry_id=LATE_REG_ID, entry_id=LATER_COPY)
+        rc = self.wait(tx)
+        copy = self.read("get_entry", registry_id=LATE_REG_ID, entry_id=LATER_COPY)
+        self.check(
+            "the earlier record still counts when a later entry is challenged",
+            self.exec_result(rc) == "SUCCESS"
+            and copy["status"] == "revoked"
+            and copy["verdict"] == "duplicate",
+            json.dumps(copy)[:300],
+        )
+
+        print("\n[8] views and membership")
         self.expect_fail(
             "unknown registry is not readable", "get_registry", registry_id="missing"
         )
@@ -439,6 +516,21 @@ def main() -> int:
     args = parser.parse_args()
 
     h = Harness()
+    # These registries and ids are single-use. Once a run has created them, the next
+    # run against the same address would collide, so refuse instead of guessing.
+    if args.address:
+        h.address = args.address
+        try:
+            already = h.client.read_contract(
+                address=h.address, function_name="get_registry", args=[REG_ID]
+            )
+        except Exception:
+            already = None
+        if already:
+            raise SystemExit(
+                f"registry {REG_ID} already exists on {args.address}; "
+                "this verification needs a fresh deployment"
+            )
     if args.address:
         h.address = args.address
         print(f"Using contract {h.address}")

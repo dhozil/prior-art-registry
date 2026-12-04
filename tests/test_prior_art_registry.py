@@ -278,8 +278,10 @@ def test_challenge_guards(direct_vm, direct_deploy):
 def test_duplicate_verdict_revokes_and_slashes(direct_vm, direct_deploy):
     contract = direct_deploy("contracts/prior_art_registry.py")
     _create_registry(direct_vm, contract)
-    _register(direct_vm, contract)
+    # The reference record must exist before the challenged entry, because only
+    # earlier entries are prior art.
     _register(direct_vm, contract, entry_id="entry-b", title=TITLE_B, summary=SUMMARY_B)
+    _register(direct_vm, contract)
     challenge = _challenge(direct_vm, contract)
     assert len(challenge["challenge_binding"]) == 64
 
@@ -477,3 +479,55 @@ def test_late_challenge_and_double_resolve_are_refused(direct_vm, direct_deploy)
     assert result["status"] == "revoked"
     with direct_vm.expect_revert("Entry has no active challenge"):
         contract.resolve_challenge(REG_ID, "entry-b")
+
+
+def test_late_copy_cannot_revoke_the_original(direct_vm, direct_deploy):
+    """A copy registered after the original is never part of the corpus."""
+    contract = direct_deploy("contracts/prior_art_registry.py")
+    _create_registry(direct_vm, contract)
+    _register(direct_vm, contract, entry_id="entry-a", title=TITLE_A, summary=SUMMARY_A)
+    _register(
+        direct_vm,
+        contract,
+        entry_id="entry-a-copy",
+        title=TITLE_A,
+        summary=SUMMARY_A,
+        sender=OTHER_ADDR,
+    )
+    _challenge(direct_vm, contract, entry_id="entry-a")
+    _mock_prior_art(direct_vm, PRIOR_ART)
+    # This mock only answers when no other record exists, so a corpus that
+    # includes the later copy leaves the round unmatched and fails the test.
+    direct_vm.mock_llm(
+        re.escape("(no earlier entries)"),
+        json.dumps({"verdict": "not_duplicate", "reasoning": "The registry has no earlier record."}),
+    )
+    direct_vm.sender = OTHER_ADDR
+    direct_vm.value = 0
+    result = contract.resolve_challenge(REG_ID, "entry-a")
+    assert result["verdict"] == "not_duplicate"
+    assert result["corpus_entries"] == 0
+    entry = contract.get_entry(REG_ID, "entry-a")
+    assert entry["status"] == "confirmed"
+    copy = contract.get_entry(REG_ID, "entry-a-copy")
+    assert copy["status"] == "provisional"
+
+
+def test_earlier_record_still_counts_for_a_later_entry(direct_vm, direct_deploy):
+    """Earlier entries remain available when a later entry is challenged."""
+    contract = direct_deploy("contracts/prior_art_registry.py")
+    _create_registry(direct_vm, contract)
+    _register(direct_vm, contract, entry_id="entry-a", title=TITLE_A, summary=SUMMARY_A)
+    _register(direct_vm, contract, entry_id="entry-b", title=TITLE_B, summary=SUMMARY_B)
+    _challenge(direct_vm, contract, entry_id="entry-b")
+    _mock_prior_art(direct_vm, PRIOR_ART)
+    direct_vm.mock_llm(re.escape(TITLE_A), DUPLICATE_JSON)
+    direct_vm.sender = OTHER_ADDR
+    direct_vm.value = 0
+    result = contract.resolve_challenge(REG_ID, "entry-b")
+    assert result["verdict"] == "duplicate"
+    assert result["corpus_entries"] == 1
+    entry = contract.get_entry(REG_ID, "entry-b")
+    assert entry["status"] == "revoked"
+    original = contract.get_entry(REG_ID, "entry-a")
+    assert original["status"] == "provisional"

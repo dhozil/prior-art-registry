@@ -7,9 +7,9 @@
 ![GenLayer](https://img.shields.io/badge/GenLayer-Intelligent%20Contract-6a4cff)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB)
 ![Status](https://img.shields.io/badge/status-live%20on%20studionet-2ea44f)
-![Tests](https://img.shields.io/badge/tests-12%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-14%20passed-2ea44f)
 
-[Live Contract](https://explorer-studio.genlayer.com/address/0xBaf1f3C9efC1aDd1C145788aE7529aC5dd8728CB) ·
+[Live Contract](https://explorer-studio.genlayer.com/address/0x30250b2d1E71177613b003BcC3DB268C21E498Bb) ·
 [Security Audit](AUDIT.md) ·
 [GenLayer Docs](https://docs.genlayer.com)
 
@@ -39,11 +39,11 @@ words: `duplicate` or `not_duplicate`.
 
 | | |
 |---|---|
-| **Contract** | [PriorArtRegistry](https://explorer-studio.genlayer.com/address/0xBaf1f3C9efC1aDd1C145788aE7529aC5dd8728CB) |
-| **Address** | `0xBaf1f3C9efC1aDd1C145788aE7529aC5dd8728CB` |
+| **Contract** | [PriorArtRegistry](https://explorer-studio.genlayer.com/address/0x30250b2d1E71177613b003BcC3DB268C21E498Bb) |
+| **Address** | `0x30250b2d1E71177613b003BcC3DB268C21E498Bb` |
 | **Network** | GenLayer studionet (chain `61999`) |
 | **Constructor args** | none |
-| **Deploy** | `python scripts/verify_onchain.py` (without `--address` it deploys a fresh instance and runs the 23 checks) |
+| **Deploy** | `python scripts/verify_onchain.py` (without `--address` it deploys a fresh instance and runs the 26 checks) |
 | **On-chain code** | byte-identical to `contracts/prior_art_registry.py` (SHA-256 `caefa70b…98fc`) |
 
 ## The Mechanism
@@ -88,8 +88,8 @@ closes, anyone can confirm an uncontested entry and return the stake to its auth
 judge:
   fetch the challenger's prior-art document -> verify sha256 against the commitment
     unreachable / mismatch -> not_duplicate  (the challenger controls this URL)
-  build the corpus deterministically: every non-revoked entry in this registry,
-    excluding the challenged one, capped by the registry's own entry_cap
+  build the corpus deterministically: every non-revoked entry registered strictly
+    before the challenged entry (registration ordinal), capped by entry_cap
   exec_prompt(scope + challenged entry + corpus + prior art, response_format="json")
     verdict must be "duplicate" or "not_duplicate"
 
@@ -218,10 +218,41 @@ genvm-lint check contracts/prior_art_registry.py
 
 `check` passes: 8 methods (3 view, 5 write), 0 constructor params.
 
+## Regression: a later copy is not prior art
+
+A challenge used to be resolved against every entry in the registry, including entries
+registered after the challenged one. That opened this attack: register an original,
+register a copy of it afterwards, then challenge the original and point the judge at the
+copy. The corpus handed the judge a document that describes the challenged entry,
+`duplicate` came back, and the copy took the original's stake.
+
+The corpus is now bounded by registration order. Each `Entry` records `ordinal` (the
+insertion index at registration), and `resolve_challenge` stops collecting reference
+records at the challenged entry's ordinal, so only records that existed earlier can
+count:
+
+```python
+challenged_ordinal = int(entry.ordinal)
+for index in range(int(registry.entry_count)):
+    if index >= challenged_ordinal:
+        break  # later entries are never prior art
+```
+
+Two direct-mode tests pin the behaviour:
+
+| Test | Setup | Expected |
+| --- | --- | --- |
+| `test_late_copy_cannot_revoke_the_original` | original `entry-a`, then copy `entry-a-copy` of the same text, challenge the original with unrelated art | `not_duplicate`, corpus 0, original confirmed, copy provisional |
+| `test_earlier_record_still_counts_for_a_later_entry` | same pair, challenge the copy with the original's document | `duplicate`, corpus 1, copy revoked |
+
+The on-chain run repeats both halves inside registry `grants-late`: the original survives
+a challenge that only a later copy could have supported, and the copy is revoked when the
+earlier original is offered against it.
+
 ## On-Chain Verification
 
 Deterministic studionet run (`leader_only=True`), script
-[`scripts/verify_onchain.py`](scripts/verify_onchain.py) — **23/23 PASS**:
+[`scripts/verify_onchain.py`](scripts/verify_onchain.py) — **26/26 PASS**, 32 transactions:
 
 | Step | Result |
 |---|---|
@@ -234,32 +265,39 @@ Deterministic studionet run (`leader_only=True`), script
 | Unknown entry challenged | reverted (expected) |
 | `challenge_entry` | accepted, `status=challenged`, bond recorded, binding stored |
 | Second challenge on the same entry | reverted (expected) |
-| `resolve_challenge` with matching prior art | `duplicate` → `revoked`, stake and bond zeroed |
+| `resolve_challenge` with matching prior art | `duplicate` -> `revoked`, stake and bond zeroed |
 | Second resolution of the same entry | reverted (expected) |
-| `resolve_challenge` with unrelated prior art | `not_duplicate` → `confirmed`, bonds zeroed |
-| `resolve_challenge` with unfetchable prior art | `not_duplicate`, reasoning *"could not be verified"* |
+| `resolve_challenge` with unrelated prior art | `not_duplicate` -> `confirmed`, bonds zeroed |
+| `resolve_challenge` with unfetchable prior art | `not_duplicate`, reasoning *could not be verified* |
+| Original challenged with unrelated art while a later copy exists | `not_duplicate` -> `confirmed`, copy untouched |
+| Copy challenged with the earlier original document | `duplicate` -> `revoked`, earlier record counts |
 | Unknown registry read / entry index | raises / lists every entry with its final status |
 
 `finalize_entry` requires the wall-clock window to close, so it is verified in direct mode
 rather than on a live run.
 
+Deployment: [`0x30250b2d1E71177613b003BcC3DB268C21E498Bb`](https://explorer-studio.genlayer.com/address/0x30250b2d1E71177613b003BcC3DB268C21E498Bb),
+deploy tx `0x917189832197b8ca559c0fe70f6fa7425097e5f8181356536bffd6a97b2d0b01`, code sha256
+`1ccf1b547e755557e2fb1eff21baa6081914e5c325e4353aa7fdf67997810d5b`.
+
 ### Full AI consensus (real validators)
 
-Prior art pinned to the repository's `evidence/` documents, fetched and hash-verified by the
-contract itself. Both runs: 3 validators `agree`, `stderr` empty.
+Prior art pinned to the repository `evidence/` documents, fetched and hash-verified by the
+contract itself. The verdict and reasoning below are read back from the deployed contract
+after consensus.
 
 **Case A — a duplicate is revoked and slashed.**
 
 | | |
 |---|---|
-| Registry | `grants-live` (scope: community-scale rural services), stake 100, bond 250 |
+| Registry | `grants-2024` (scope: community-scale rural services), stake 100, bond 250 |
 | Entry | `entry-solar` — *shared solar micro-grid for alpine cooperatives* |
-| `register_entry` tx | `0xe9f9db32f413f6552619c6491ccfcb0416e5c2d2a409745a5c6bfd129e52ba63` |
-| `challenge_entry` tx | `0x796eea124ea0eec8bcaacc51a9021ca41cd87549e36c21e19f7819fbac590b2c` |
-| `resolve_challenge` tx | `0x22ee2e3e8d803b4db9df54df67bd96c4bfb69b3e28b672e4a44a47c612cf6df5` |
-| Verdict | `duplicate` — *"…matches the prior art in mechanism (shared PV micro-grid with battery storage), beneficiaries (alpine farm cooperatives) and purpose…"* |
+| `register_entry` tx | `0xca927f428a0c1223a7e385a55cac04c36cbcae2c032623b6c6c7a46061fd0c25` |
+| `challenge_entry` tx | `0x1e3d3be6ba3e94b9b200b9e06fe5d17bd7c79189cea6530b25698363cf490291` |
+| `resolve_challenge` tx | `0xd419d064e0a9374268a7cd17dfecf899467e428078c77bf390a2eddaf4e03023` |
+| Verdict | `duplicate` — *Component 2 discloses shared 40 kW photovoltaic micro-grids with battery storage on alpine farm cooperatives … the same mechanism for the same beneficiaries* |
 | Result | `status=revoked`, stake and bond zeroed, challenger awarded `350` |
-| `verdict_binding` | `c23ed7035a8415733fbe7e33529564ba358f863a0603bc1ef60f70bd8aa3a3fb` |
+| `verdict_binding` | `97fdcd36d0be6994a18639a6748c21943fa439490afa2c18f83de11c1064315b` |
 
 **Case B — an unrelated prior art document loses the challenge.**
 
@@ -267,13 +305,28 @@ contract itself. Both runs: 3 validators `agree`, `stderr` empty.
 |---|---|
 | Entry | `entry-vet` — *monthly mobile veterinary route for herder communities* |
 | Prior art | the 2019 fibre-backhaul report (no energy, no veterinary activity) |
-| `register_entry` tx | `0x13acc768b01e53ae63b718f015f4b22c9c4b92373c5ff0f9449958403a63f60a` |
-| `challenge_entry` tx | `0x6d6d08f78c5e2c4d1b80a55bf9ea894a495e905247646910458a8aa8a1fb2492` |
-| `resolve_challenge` tx | `0xf7c6ec2d3c2b2981bd9068ff28da17311da924715eec19c5fc6b7c7eeecdc880` |
-| Verdict | `not_duplicate` — *"Component 9 discloses school telecommunications infrastructure… the proposed mechanism, beneficiaries, and deliverables are materially different."* |
+| `register_entry` tx | `0x417ae88e6a969d72f254edf79571a49b077b959bac441573fbf6523f98ef550a` |
+| `challenge_entry` tx | `0xee1ee018a56f9ad05dc906e245f71db40c50f68c3c5e47643360fe3c888595dc` |
+| `resolve_challenge` tx | `0xdc6d034f2d13c2a2184d6afab095614a49e80a1526cf564355fcf1b5d5cb496f` |
+| Verdict | `not_duplicate` — *there are no earlier entries … the prior art describes a fibre optic network project, materially different from the mobile veterinary clinic* |
 | Result | `status=confirmed`, entrant awarded `350` |
-| `verdict_binding` | `e2fdfb7935d3cdc9857bba34fc8f15af63028549dd49eccf512688d84fd58871` |
+| `verdict_binding` | `8e9f5cd9cb699839f068747a077e655778d49842bac69d76cb41abeafb341539` |
 
-The two runs differ only in which prior-art document was committed. Both ended with a 3/3
-agreement, and the bonds moved in opposite directions — because the settlement is code keyed
-on one of two words, not a model opinion about how much to pay.
+**Case C — a later copy is never prior art.**
+
+| | |
+|---|---|
+| Registry | `grants-late`, entries `entry-original` then `entry-later-copy` (identical text) |
+| `create_registry` tx | `0x119987de9132bab5539f745d7840d48681d3e24a62e3089d385619de03d4620b` |
+| original registration tx | `0x40a961f687db08687f076e7d4277977f204590ed7c8e825ea921e2290948bc9b` |
+| copy registration tx | `0xb81aaeaba941e77fdffcb8bff81ff4df2a6701072d27ba14da51b125f4c8a76b` |
+| original challenged with unrelated art | tx `0x60da4d8053eaadc08dd7d6e0182a4d11c25555711f041c945f1185f644ca7d13` |
+| original resolved | tx `0x561eecb8643071f995fd1b367d752fa8afe55a99b88953fae03a4877de579ff5` -> `confirmed`, binding `1594b19e5997e6ae3b11d2f4f2c0e5c45ef24db82e3a702ba716972f8892edd0` |
+| copy challenged with the original document | tx `0xfd1c5851ed13f695df2bfa58baf492b541f60713ee050262addca5e85126b91d` |
+| copy resolved | tx `0x341f8f8b7de58b4b3daa5faa63aa86e906220fd2012631a4b1233d3267189af2` -> `revoked`, binding `723b8a2996aa1a9a3681a475494f33a7062ffbffa8b65d36e10574006c7a0329` |
+
+The two halves differ only in which entry is challenged. The original survives a challenge
+that only the later copy could have supported, and the copy is revoked when the earlier
+original is offered against it — the settlement is code keyed on registration order, not a
+model opinion about which document came first.
+

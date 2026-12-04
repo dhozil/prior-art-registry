@@ -37,6 +37,7 @@ audits, direct-mode regression tests, and a live studionet verification run.
 | H-2 | **High** | A challenger could submit an unrelated document, get `not_duplicate`, and cost the entrant only time | **Mitigated** — a failed challenge pays `stake + bond` to the entrant, so a frivolous challenge is strictly loss-making |
 | M-1 | Medium | Corpus assembled from storage could differ between validators if it depended on time or on settlement order | **Fixed** — corpus is built deterministically from the registry index before consensus, ordered by registration, excluding the challenged and revoked entries |
 | M-2 | Medium | A revoked entry could keep influencing later judgments | **Fixed** — `EN_REVOKED` entries are skipped when building the corpus |
+| M-7 | Medium | The corpus included entries registered after the challenged entry, so a later copy could revoke an earlier original and take its stake | **Fixed** — every `Entry` records its `ordinal`; `resolve_challenge` stops the corpus at the challenged ordinal, so only records registered before it can count. Regression: `test_late_copy_cannot_revoke_the_original`, `test_earlier_record_still_counts_for_a_later_entry` |
 | M-3 | Medium | Two challenges racing on one entry could double-count bonds | **Fixed** — a challenge requires `status == provisional`, and the first one flips the entry to `challenged` |
 | M-4 | Medium | `finalize_entry` could be called on a challenged entry to dodge adjudication | **Fixed** — finalise requires `provisional`; a challenged entry can only leave that state through `resolve_challenge` |
 | M-5 | Medium | Bond parameters could be set to a value nobody can pay (griefing registry creators / entrants) | **Fixed** — `stake <= bond <= 10 * stake`, enforced at creation |
@@ -147,10 +148,11 @@ labelled untrusted, with an explicit instruction to ignore embedded instructions
 
 | Check | Result |
 |---|---|
-| `genvm-lint check` | pass — 8 methods (3 view, 5 write), 0 ctor params |
-| Direct-mode tests | **12/12 passed** |
-| Deterministic on-chain (`leader_only=True`) | **23/23 PASS** on `0xBaf1f3C9…28CB` |
-| Full AI consensus (`duplicate`) | 3/3 `agree`, empty `stderr`, entry `revoked` — tx `0x22ee2e3e…6df5` |
-| Full AI consensus (`not_duplicate`) | 3/3 `agree`, empty `stderr`, entry `confirmed` — tx `0xf7c6ec2d…c880` |
-| Source ↔ deployment | byte-identical (SHA-256 `caefa70b…98fc`) |
-| Deployment | `0xBaf1f3C9efC1aDd1C145788aE7529aC5dd8728CB` |
+| `genvm-lint check` | pass - 8 methods (3 view, 5 write), 0 ctor params |
+| Direct-mode tests | **14/14 passed** |
+| Deterministic on-chain (`leader_only=True`) | **26/26 PASS** on `0x30250b2d...21E498Bb` |
+| Full AI consensus (`duplicate`) | `agree`, empty `stderr`, entry `revoked` - tx `0xd419d064...4e03023` |
+| Full AI consensus (`not_duplicate`) | `agree`, empty `stderr`, entry `confirmed` - tx `0xdc6d034f...5cb496f` |
+| Late-copy regression | original `confirmed` tx `0x561eecb8...579ff5`, later copy `revoked` tx `0x341f8f8b...7189af2` |
+| Source vs deployment | byte-identical (SHA-256 `1ccf1b54...7810d5b`) |
+| Deployment | `0x30250b2d1E71177613b003BcC3DB268C21E498Bb` |
